@@ -156,5 +156,16 @@ def delete_subscription(sub_id):
     
     return jsonify({"message": "Удалено"}), 200
 
+@app.route('/api/users/<int:user_id>', methods=['DELETE'])
+def delete_user(user_id):
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    cursor.execute('DELETE FROM subscriptions WHERE user_id = ?', (user_id,))
+    cursor.execute('DELETE FROM users WHERE id = ?', (user_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "Аккаунт и все подписки удалены"}), 200
+
+
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000)
