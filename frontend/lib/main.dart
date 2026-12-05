@@ -1,54 +1,134 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:timezone/data/latest_all.dart' as tz_data;
+
+// Глобальный ключ для управления Scaffold (открытие Drawer)
+final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+// Глобальный экземпляр менеджера уведомлений
+final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
+    FlutterLocalNotificationsPlugin();
+
+// Глобальный notifier для управления темой приложения
+final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.dark);
 
 void main() {
-  runApp(const MyApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  _loadSavedTheme();
+  runApp(const SubManagerApp());
+  _initBackgroundServices();
 }
 
-// ==================== НАСТРОЙКА ТЕМЫ ====================
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+Future<void> _loadSavedTheme() async {
+  final prefs = await SharedPreferences.getInstance();
+  final isDark = prefs.getBool('is_dark_theme') ?? true;
+  themeNotifier.value = isDark ? ThemeMode.dark : ThemeMode.light;
+}
+
+Future<void> _initBackgroundServices() async {
+  try {
+    tz_data.initializeTimeZones();
+    tz.setLocalLocation(tz.getLocation('Europe/Moscow'));
+
+    const AndroidInitializationSettings initializationSettingsAndroid =
+        AndroidInitializationSettings('app_icon');
+    const DarwinInitializationSettings initializationSettingsIOS =
+        DarwinInitializationSettings(
+      requestAlertPermission: true,
+      requestBadgePermission: true,
+      requestSoundPermission: true,
+    );
+    const InitializationSettings initializationSettings = InitializationSettings(
+      android: initializationSettingsAndroid,
+      iOS: initializationSettingsIOS,
+    );
+
+    await flutterLocalNotificationsPlugin.initialize(
+      settings: initializationSettings,
+    );
+
+    debugPrint('✅ Background services initialized successfully');
+  } catch (e) {
+    debugPrint('❌ Notification init error: $e');
+  }
+}
+
+class SubManagerApp extends StatelessWidget {
+  const SubManagerApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Sub Manager',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF121212),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF21A038),
-          secondaryContainer: Color(0xFF1E1E1E),
-          surface: Color(0xFF1E1E1E),
-          onSurface: Colors.white,
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF121212),
-          elevation: 0,
-          titleTextStyle: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        floatingActionButtonTheme: const FloatingActionButtonThemeData(
-          backgroundColor: Color(0xFF21A038),
-          foregroundColor: Colors.white,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFF2A2A2A),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-          labelStyle: const TextStyle(color: Colors.grey),
-        ),
-      ),
-      home: const AuthWrapper(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeNotifier,
+      builder: (context, currentThemeMode, _) {
+        return MaterialApp(
+          title: 'Sub Manager',
+          debugShowCheckedModeBanner: false,
+          themeMode: currentThemeMode,
+          theme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.light,
+            scaffoldBackgroundColor: const Color(0xFFF5F5F5),
+            colorScheme: const ColorScheme.light(
+              primary: Color(0xFF21A038),
+              secondaryContainer: Colors.white,
+              surface: Colors.white,
+              onSurface: Colors.black87,
+            ),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: Colors.white,
+              elevation: 1,
+              titleTextStyle: TextStyle(color: Colors.black87, fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            floatingActionButtonTheme: const FloatingActionButtonThemeData(
+              backgroundColor: Color(0xFF21A038),
+              foregroundColor: Colors.white,
+            ),
+            inputDecorationTheme: InputDecorationTheme(
+              filled: true,
+              fillColor: Colors.grey.shade100,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            ),
+          ),
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.dark,
+            scaffoldBackgroundColor: const Color(0xFF121212),
+            colorScheme: const ColorScheme.dark(
+              primary: Color(0xFF21A038),
+              secondaryContainer: Color(0xFF1E1E1E),
+              surface: Color(0xFF1E1E1E),
+              onSurface: Colors.white,
+            ),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: Color(0xFF121212),
+              elevation: 0,
+              titleTextStyle: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            floatingActionButtonTheme: const FloatingActionButtonThemeData(
+              backgroundColor: Color(0xFF21A038),
+              foregroundColor: Colors.white,
+            ),
+            inputDecorationTheme: InputDecorationTheme(
+              filled: true,
+              fillColor: const Color(0xFF2A2A2A),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              labelStyle: const TextStyle(color: Colors.grey),
+            ),
+          ),
+          home: const AuthWrapper(),
+        );
+      },
     );
   }
 }
 
-// ==================== УПРАВЛЕНИЕ СЕССИЕЙ (AuthWrapper) ====================
 class AuthWrapper extends StatefulWidget {
   const AuthWrapper({super.key});
 
@@ -93,7 +173,10 @@ class _AuthWrapperState extends State<AuthWrapper> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator(color: Color(0xFF21A038))));
+      return Scaffold(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        body: Center(child: CircularProgressIndicator(color: Theme.of(context).colorScheme.primary)),
+      );
     }
 
     if (_userId != null && _username != null) {
@@ -108,7 +191,6 @@ class _AuthWrapperState extends State<AuthWrapper> {
   }
 }
 
-// ==================== ЭКРАН ВХОДА / РЕГИСТРАЦИИ ====================
 class AuthScreen extends StatefulWidget {
   final VoidCallback onAuthSuccess;
 
@@ -167,7 +249,7 @@ class _AuthScreenState extends State<AuthScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Ошибка сети: проверьте, запущен ли сервер'),
+            content: Text('Ошибка сети: проверьте подключение'),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -181,6 +263,10 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDark ? Colors.white : Colors.black87;
+    final iconColor = Theme.of(context).colorScheme.primary;
+
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -190,25 +276,25 @@ class _AuthScreenState extends State<AuthScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.lock_outline, size: 64, color: Color(0xFF21A038)),
+                Icon(Icons.lock_outline, size: 64, color: iconColor),
                 const SizedBox(height: 16),
-                const Text(
+                Text(
                   'Sub Manager',
-                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Color(0xFF21A038)),
+                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: iconColor),
                 ),
                 const SizedBox(height: 40),
                 TextFormField(
                   controller: _usernameController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(labelText: 'Логин', prefixIcon: Icon(Icons.person, color: Colors.grey)),
+                  style: TextStyle(color: textColor),
+                  decoration: InputDecoration(labelText: 'Логин', prefixIcon: Icon(Icons.person, color: Colors.grey)),
                   validator: (v) => v == null || v.trim().isEmpty ? 'Введите логин' : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _passwordController,
                   obscureText: true,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(labelText: 'Пароль', prefixIcon: Icon(Icons.lock, color: Colors.grey)),
+                  style: TextStyle(color: textColor),
+                  decoration: InputDecoration(labelText: 'Пароль', prefixIcon: Icon(Icons.lock, color: Colors.grey)),
                   validator: (v) => v == null || v.isEmpty ? 'Введите пароль' : null,
                 ),
                 const SizedBox(height: 32),
@@ -234,7 +320,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   onPressed: () => setState(() => _isLogin = !_isLogin),
                   child: Text(
                     _isLogin ? 'Нет аккаунта? Создать' : 'Уже есть аккаунт? Войти',
-                    style: const TextStyle(color: Colors.grey, fontSize: 14),
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
                   ),
                 ),
               ],
@@ -246,7 +332,6 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 }
 
-// ==================== МОДЕЛЬ ПОДПИСКИ ====================
 class Subscription {
   final int id;
   final String name;
@@ -273,7 +358,6 @@ class Subscription {
   }
 }
 
-// ==================== ГЛАВНЫЙ ЭКРАН ====================
 class SubscriptionsScreen extends StatefulWidget {
   final int userId;
   final String username;
@@ -292,13 +376,85 @@ class SubscriptionsScreen extends StatefulWidget {
 
 class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   static const String _baseUrl = 'https://sub-manager-malik78.msk1.amvera.tech';
+  
   List<Subscription> _subscriptions = [];
   bool _isLoading = true;
+  bool _notificationsEnabled = true;
 
   @override
   void initState() {
     super.initState();
+    _loadPreferences();
     _loadSubscriptions();
+  }
+
+  Future<void> _loadPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _notificationsEnabled = prefs.getBool('notifications_enabled') ?? true;
+    });
+  }
+
+  Future<void> _saveNotificationSetting(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('notifications_enabled', value);
+    setState(() {
+      _notificationsEnabled = value;
+    });
+
+    if (!value) {
+      await flutterLocalNotificationsPlugin.cancelAll();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Все напоминания отменены')),
+        );
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Напоминания активированы для новых подписок')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        title: Text('Удалить аккаунт?', style: TextStyle(color: Theme.of(context).colorScheme.onSurface)),
+        content: Text('Это действие необратимо. Все ваши подписки будут удалены.', style: TextStyle(color: Colors.grey.shade600)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      try {
+        final response = await http.delete(Uri.parse('$_baseUrl/api/users/${widget.userId}'));
+        if (response.statusCode == 200) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.clear();
+          await flutterLocalNotificationsPlugin.cancelAll();
+          widget.onLogout();
+        } else {
+          throw Exception('Ошибка сервера при удалении');
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Ошибка: $e'), backgroundColor: Colors.red),
+          );
+        }
+      }
+    }
   }
 
   Future<void> _loadSubscriptions() async {
@@ -324,6 +480,66 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     }
   }
 
+  Future<void> _scheduleNotification(Subscription sub) async {
+    if (!_notificationsEnabled) return;
+
+    try {
+      final paymentDate = DateTime.parse(sub.nextPaymentDate);
+      final now = DateTime.now();
+      
+      DateTime notificationDate = paymentDate.subtract(const Duration(days: 1));
+      notificationDate = DateTime(notificationDate.year, notificationDate.month, notificationDate.day, 10, 0, 0);
+
+      if (notificationDate.isBefore(now)) {
+         await _showInstantNotification(sub);
+         return;
+      }
+
+      final tz.TZDateTime scheduledDate = tz.TZDateTime.from(notificationDate, tz.local);
+
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id: sub.id,
+        title: 'Sub Manager',
+        body: 'Завтра списание за ${sub.name}: ${sub.price.toStringAsFixed(2)} ₽',
+        scheduledDate: scheduledDate,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'sub_reminder',
+            'Напоминания о подписках',
+            channelDescription: 'Уведомления о предстоящих оплатах',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        matchDateTimeComponents: DateTimeComponents.dateAndTime,
+      );
+    } catch (e) {
+      debugPrint('❌ Error scheduling notification: $e');
+    }
+  }
+
+  Future<void> _showInstantNotification(Subscription sub) async {
+    try {
+      await flutterLocalNotificationsPlugin.show(
+        id: 999,
+        title: 'Sub Manager',
+        body: 'Подписка ${sub.name} добавлена. Напоминание активно!',
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'sub_reminder',
+            'Напоминания о подписках',
+            channelDescription: 'Уведомления о предстоящих оплатах',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('❌ Error showing instant notification: $e');
+    }
+  }
+
   Future<void> _addSubscription(String name, double price, String date) async {
     try {
       final response = await http.post(
@@ -338,6 +554,16 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
       );
       if (response.statusCode == 201) {
         if (mounted) Navigator.pop(context);
+        
+        final newSub = Subscription(
+          id: 0,
+          name: name,
+          price: price,
+          status: 'active',
+          nextPaymentDate: date,
+        );
+        
+        await _scheduleNotification(newSub);
         _loadSubscriptions();
       } else {
         throw Exception('Ошибка создания');
@@ -355,6 +581,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     try {
       final response = await http.delete(Uri.parse('$_baseUrl/api/subscriptions/$id'));
       if (response.statusCode == 200) {
+        await flutterLocalNotificationsPlugin.cancel(id: id);
         _loadSubscriptions();
       } else {
         throw Exception('Ошибка удаления');
@@ -369,6 +596,11 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   }
 
   double get _totalAmount => _subscriptions.fold(0.0, (sum, item) => sum + item.price);
+  
+  Subscription? get _mostExpensiveSub {
+    if (_subscriptions.isEmpty) return null;
+    return _subscriptions.reduce((a, b) => a.price > b.price ? a : b);
+  }
 
   Map<String, dynamic> _getUrgencyStatus(String dateStr) {
     final now = DateTime.now();
@@ -385,6 +617,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     final nameController = TextEditingController();
     final priceController = TextEditingController();
     DateTime? selectedDate;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
       context: context,
@@ -392,28 +625,27 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: const Color(0xFF1E1E1E),
-              title: const Text('Новая подписка', style: TextStyle(color: Colors.white)),
+              backgroundColor: Theme.of(context).colorScheme.surface,
+              title: Text('Новая подписка', style: TextStyle(color: Theme.of(context).colorScheme.onSurface)),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     TextField(
                       controller: nameController,
-                      style: const TextStyle(color: Colors.white),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
                       decoration: const InputDecoration(labelText: 'Название'),
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: priceController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      style: const TextStyle(color: Colors.white),
-                      // Подсказка теперь с символом рубля
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
                       decoration: const InputDecoration(labelText: 'Цена (₽)'),
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.grey)),
+                      style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface, side: BorderSide(color: Colors.grey.shade600)),
                       icon: const Icon(Icons.calendar_today, size: 18),
                       label: Text(selectedDate == null ? 'Выбрать дату' : DateFormat('yyyy-MM-dd').format(selectedDate!)),
                       onPressed: () async {
@@ -422,7 +654,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                           initialDate: DateTime.now().add(const Duration(days: 30)),
                           firstDate: DateTime.now(),
                           lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
-                          builder: (context, child) => Theme(data: ThemeData.dark(), child: child!),
+                          builder: (context, child) => Theme(data: ThemeData(brightness: isDark ? Brightness.dark : Brightness.light), child: child!),
                         );
                         if (picked != null) setDialogState(() => selectedDate = picked);
                       },
@@ -433,7 +665,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Отмена', style: TextStyle(color: Colors.grey)),
+                  child: Text('Отмена', style: TextStyle(color: Colors.grey.shade600)),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF21A038), foregroundColor: Colors.white),
@@ -460,33 +692,172 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDark ? Colors.white : Colors.black87;
+
     return Scaffold(
+      key: _scaffoldKey,
       appBar: AppBar(
-        title: Text('Привет, ${widget.username}'),
+        automaticallyImplyLeading: false,
+        title: const Text('Sub Manager'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: widget.onLogout,
-            tooltip: 'Выйти из аккаунта',
+          Padding(
+            padding: const EdgeInsets.only(right: 16.0),
+            child: GestureDetector(
+              onTap: () {
+                _scaffoldKey.currentState?.openDrawer();
+              },
+              child: CircleAvatar(
+                backgroundColor: const Color(0xFF21A038),
+                radius: 20,
+                child: const Icon(Icons.person, color: Colors.white, size: 24),
+              ),
+            ),
           ),
         ],
       ),
+      drawer: Drawer(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        child: SafeArea(
+          child: Column(
+            children: [
+              UserAccountsDrawerHeader(
+                accountName: Text(widget.username, style: const TextStyle(fontWeight: FontWeight.bold)),
+                accountEmail: Text('${_subscriptions.length} активных подписок', style: TextStyle(color: Colors.grey.shade600)),
+                currentAccountPicture: CircleAvatar(
+                  backgroundColor: const Color(0xFF21A038),
+                  child: const Icon(Icons.person, color: Colors.white, size: 40),
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Статистика', style: TextStyle(color: Colors.grey.shade600, fontSize: 12, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Расходы за год', style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                                    Text('${(_totalAmount * 12).toStringAsFixed(0)} ₽', style: TextStyle(color: textColor, fontWeight: FontWeight.bold)),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Самая дорогая', style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                                    Text(_mostExpensiveSub != null ? '${_mostExpensiveSub!.name}' : '-', style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 12)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(color: Colors.grey),
+                    SwitchListTile(
+                      title: Text('Тёмная тема', style: TextStyle(color: textColor)),
+                      subtitle: Text('Переключить оформление', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                      value: isDark,
+                      activeColor: const Color(0xFF21A038),
+                      onChanged: (bool value) async {
+                        themeNotifier.value = value ? ThemeMode.dark : ThemeMode.light;
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.setBool('is_dark_theme', value);
+                      },
+                    ),
+                    SwitchListTile(
+                      title: Text('Уведомления о списаниях', style: TextStyle(color: textColor)),
+                      subtitle: Text('Напоминать за 1 день до оплаты', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                      value: _notificationsEnabled,
+                      activeColor: const Color(0xFF21A038),
+                      onChanged: (bool value) {
+                        _saveNotificationSetting(value);
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.notifications_active, color: Color(0xFF21A038)),
+                      title: Text('Проверить уведомление', style: TextStyle(color: textColor)),
+                      subtitle: const Text('Отправить тестовый пуш', style: TextStyle(fontSize: 12)),
+                      onTap: () async {
+                        await flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<
+                                AndroidFlutterLocalNotificationsPlugin>()
+                            ?.requestNotificationsPermission();
+                        
+                        await flutterLocalNotificationsPlugin.show(
+                          id: 888,
+                          title: 'Тест Sub Manager',
+                          body: 'Если вы видите это сообщение, уведомления работают!',
+                          notificationDetails: const NotificationDetails(
+                            android: AndroidNotificationDetails(
+                              'sub_reminder',
+                              'Напоминания о подписках',
+                              importance: Importance.high,
+                              priority: Priority.high,
+                            ),
+                          ),
+                        );
+                        if (mounted) Navigator.pop(context);
+                      },
+                    ),
+                    const Divider(color: Colors.grey),
+                    ListTile(
+                      leading: const Icon(Icons.logout, color: Colors.grey),
+                      title: Text('Выйти из аккаунта', style: TextStyle(color: textColor)),
+                      onTap: widget.onLogout,
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red.withOpacity(0.1),
+                    foregroundColor: Colors.red,
+                    minimumSize: const Size(double.infinity, 48),
+                  ),
+                  icon: const Icon(Icons.delete_forever),
+                  label: const Text('Удалить аккаунт'),
+                  onPressed: _deleteAccount,
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF21A038)))
+          ? Center(child: CircularProgressIndicator(color: Theme.of(context).colorScheme.primary))
           : RefreshIndicator(
               onRefresh: _loadSubscriptions,
-              color: const Color(0xFF21A038),
+              color: Theme.of(context).colorScheme.primary,
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
                   _buildSummaryCard(),
                   const SizedBox(height: 20),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4, bottom: 8),
-                    child: Text('Активные сервисы', style: TextStyle(fontSize: 16, color: Colors.grey, fontWeight: FontWeight.w500)),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text('Активные сервисы', style: TextStyle(fontSize: 16, color: Colors.grey.shade600, fontWeight: FontWeight.w500)),
                   ),
                   if (_subscriptions.isEmpty)
-                    const Center(child: Padding(padding: EdgeInsets.all(32), child: Text('Список пуст', style: TextStyle(color: Colors.grey))))
+                    Center(child: Padding(padding: const EdgeInsets.all(32), child: Text('Список пуст', style: TextStyle(color: Colors.grey.shade600))))
                   else
                     ..._subscriptions.map((sub) => _buildCard(sub)).toList(),
                   const SizedBox(height: 80),
@@ -500,28 +871,28 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     );
   }
 
-  // ==================== СВОДНАЯ КАРТОЧКА (с рублём) ====================
   Widget _buildSummaryCard() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E1E1E),
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFF21A038).withOpacity(0.3), width: 1),
+        boxShadow: isDark ? [] : [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10)],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Общие расходы / мес', style: TextStyle(color: Colors.grey, fontSize: 14)),
+          Text('Общие расходы / мес', style: TextStyle(color: Colors.grey.shade600, fontSize: 14)),
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Знак рубля после суммы с пробелом
               Text(
                 '${_totalAmount.toStringAsFixed(2)} ₽',
-                style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 32, fontWeight: FontWeight.bold),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -541,17 +912,18 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     );
   }
 
-  // ==================== КАРТОЧКА ПОДПИСКИ (с рублём) ====================
   Widget _buildCard(Subscription sub) {
     final urgency = _getUrgencyStatus(sub.nextPaymentDate);
     final isUrgent = urgency['text'].isNotEmpty;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E1E1E),
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: urgency['border'], width: isUrgent ? 1.5 : 1),
+        boxShadow: isDark ? [] : [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5)],
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -573,7 +945,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(sub.name, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+                  Text(sub.name, style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 16, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
                   Row(
                     children: [
@@ -602,10 +974,9 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                // Знак рубля после суммы с пробелом
                 Text(
                   '${sub.price.toStringAsFixed(2)} ₽',
-                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
                 IconButton(
