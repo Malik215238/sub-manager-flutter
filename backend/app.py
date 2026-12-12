@@ -47,6 +47,12 @@ def init_db():
             FOREIGN KEY (user_id) REFERENCES users (id)
         )
     ''')
+
+    try:
+        cursor.execute("ALTER TABLE subscriptions ADD COLUMN usage_status TEXT DEFAULT 'active'")
+    except sqlite3.OperationalError:
+        pass
+
     
     conn.commit()
     conn.close()
@@ -123,23 +129,26 @@ def add_subscription():
 
     conn = get_db_connection()
     cursor = conn.cursor()
-    
+    usage_status = data.get("usage_status", "active")
+
     cursor.execute(
-        'INSERT INTO subscriptions (user_id, name, price, status, next_payment_date) VALUES (?, ?, ?, ?, ?)',
-        (data["user_id"], data["name"], float(data["price"]), "active", data["next_payment_date"])
+        'INSERT INTO subscriptions (user_id, name, price, status, next_payment_date, usage_status) VALUES (?, ?, ?, ?, ?, ?)',
+        (data["user_id"], data["name"], float(data["price"]), "active", data["next_payment_date"], usage_status)
     )
-    
+
     conn.commit()
     new_id = cursor.lastrowid
-    
+
     new_sub = {
         "id": new_id,
         "user_id": data["user_id"],
         "name": data["name"],
         "price": float(data["price"]),
         "status": "active",
-        "next_payment_date": data["next_payment_date"]
+        "next_payment_date": data["next_payment_date"],
+        "usage_status": usage_status
     }
+
     
     conn.close()
     return jsonify(new_sub), 201
