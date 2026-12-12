@@ -338,6 +338,7 @@ class Subscription {
   final double price;
   final String status;
   final String nextPaymentDate;
+  final String usageStatus; // Новое поле: active, rare, cancel
 
   Subscription({
     required this.id,
@@ -345,6 +346,7 @@ class Subscription {
     required this.price,
     required this.status,
     required this.nextPaymentDate,
+    this.usageStatus = 'active', // По умолчанию активно
   });
 
   factory Subscription.fromJson(Map<String, dynamic> json) {
@@ -354,6 +356,7 @@ class Subscription {
       price: (json['price'] as num).toDouble(),
       status: json['status'] as String,
       nextPaymentDate: json['next_payment_date'] as String,
+      usageStatus: json['usage_status'] ?? 'active',
     );
   }
 }
@@ -540,7 +543,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     }
   }
 
-  Future<void> _addSubscription(String name, double price, String date) async {
+  Future<void> _addSubscription(String name, double price, String date, String usageStatus) async {
     try {
       final response = await http.post(
         Uri.parse('$_baseUrl/api/subscriptions'),
@@ -550,6 +553,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
           'name': name,
           'price': price,
           'next_payment_date': date,
+          'usage_status': usageStatus, // Отправляем статус полезности
         }),
       );
       if (response.statusCode == 201) {
@@ -561,6 +565,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
           price: price,
           status: 'active',
           nextPaymentDate: date,
+          usageStatus: usageStatus,
         );
         
         await _scheduleNotification(newSub);
@@ -597,6 +602,11 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
 
   double get _totalAmount => _subscriptions.fold(0.0, (sum, item) => sum + item.price);
   
+  // Расчет возможной экономии (сумма подписок со статусом 'cancel')
+  double get _potentialSavings => _subscriptions
+      .where((sub) => sub.usageStatus == 'cancel')
+      .fold(0.0, (sum, item) => sum + item.price);
+
   Subscription? get _mostExpensiveSub {
     if (_subscriptions.isEmpty) return null;
     return _subscriptions.reduce((a, b) => a.price > b.price ? a : b);
@@ -613,10 +623,23 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     return {'text': '', 'color': Colors.transparent, 'border': Colors.grey.shade800};
   }
 
+  // Получение цвета и текста для бейджа полезности
+  Map<String, dynamic> _getUsageBadge(String status) {
+    switch (status) {
+      case 'rare':
+        return {'text': 'Использую редко', 'color': Colors.orange};
+      case 'cancel':
+        return {'text': 'Пора отписаться', 'color': Colors.red};
+      default: // active
+        return {'text': 'Использую активно', 'color': const Color(0xFF21A038)};
+    }
+  }
+
   void _showAddDialog() {
     final nameController = TextEditingController();
     final priceController = TextEditingController();
     DateTime? selectedDate;
+    String selectedUsageStatus = 'active'; // Значение по умолчанию
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
@@ -642,6 +665,27 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
                       decoration: const InputDecoration(labelText: 'Цена (₽)'),
+                    ),
+                    const SizedBox(height: 12),
+                    // Выбор статуса полезности
+                    DropdownButtonFormField<String>(
+                      value: selectedUsageStatus,
+                      decoration: InputDecoration(
+                        labelText: 'Статус полезности',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        filled: true,
+                        fillColor: Theme.of(context).inputDecorationTheme.fillColor,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'active', child: Text('Использую активно')),
+                        DropdownMenuItem(value: 'rare', child: Text('Использую редко')),
+                        DropdownMenuItem(value: 'cancel', child: Text('Пора отписаться')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => selectedUsageStatus = value);
+                        }
+                      },
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
@@ -678,6 +722,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                       nameController.text,
                       double.tryParse(priceController.text) ?? 0.0,
                       DateFormat('yyyy-MM-dd').format(selectedDate!),
+                      selectedUsageStatus,
                     );
                   },
                   child: const Text('Сохранить'),
@@ -765,6 +810,26 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 12),
+                          // Карточка возможной экономии
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.red.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.red.withOpacity(0.3)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Возможная экономия', style: TextStyle(color: Colors.red.shade700, fontSize: 12, fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 4),
+                                Text('${_potentialSavings.toStringAsFixed(2)} ₽ / мес', style: TextStyle(color: Colors.red, fontSize: 18, fontWeight: FontWeight.bold)),
+                                Text('Если отписаться от ненужного', style: TextStyle(color: Colors.grey.shade600, fontSize: 10)),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -916,6 +981,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     final urgency = _getUrgencyStatus(sub.nextPaymentDate);
     final isUrgent = urgency['text'].isNotEmpty;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final usageBadge = _getUsageBadge(sub.usageStatus);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -953,6 +1019,19 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                       const SizedBox(width: 4),
                       Text(sub.nextPaymentDate, style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
                     ],
+                  ),
+                  const SizedBox(height: 6),
+                  // Бейдж полезности
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: usageBadge['color'].withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      usageBadge['text'],
+                      style: TextStyle(color: usageBadge['color'], fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
                   ),
                   if (isUrgent) ...[
                     const SizedBox(height: 6),
